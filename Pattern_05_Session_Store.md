@@ -91,8 +91,8 @@ export async function endAllSessions(redis, userId) {
 export async function listSessions(redis, userId) {
   const open = [];
   for (const key of await redis.sMembers(listOf(userId))) {
-    const session = await redis.hGetAll(key);
-    if (session.userId) open.push({ device: session.device, startedAt: new Date(Number(session.startedAt)) });
+    const { device, startedAt } = await redis.hGetAll(key);
+    if (startedAt) open.push({ device, startedAt: new Date(Number(startedAt)) });
     else await redis.sRem(listOf(userId), key);
   }
   return open;

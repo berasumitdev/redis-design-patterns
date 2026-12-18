@@ -49,19 +49,29 @@ OK
 // lock.js
 import { randomUUID } from 'node:crypto';
 
-const RELEASE = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0`;
-const EXTEND = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end return 0`;
+// Both check first whether the lock is still mine.
+const RELEASE = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])`;
+const EXTEND = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('PEXPIRE', KEYS[1], ARGV[2])`;
 
 /** Runs `work` if nobody else does. `signal` tells the work to stop when the lock was lost. */
 export async function withLock(redis, name, work, { ms = 30_000 } = {}) {
   const key = `lock:${name}`;
   const me = randomUUID();
-  const got = await redis.set(key, me, { condition: 'NX', expiration: { type: 'PX', value: ms } });
+  const got = await redis.set(key, me, {
+    condition: 'NX',
+    expiration: { type: 'PX', value: ms },
+  });
   if (!got) return { ran: false };
 
   const lost = new AbortController();
   const keepAlive = setInterval(async () => {
-    const still = await redis.eval(EXTEND, { keys: [key], arguments: [me, String(ms)] }).catch(() => 0);
+    const still = await redis
+      .eval(EXTEND, { keys: [key], arguments: [me, String(ms)] })
+      .catch(() => 0);
     if (!still) lost.abort(new Error(`Lost the lock ${name}`));
   }, ms / 3);
 
@@ -69,7 +79,8 @@ export async function withLock(redis, name, work, { ms = 30_000 } = {}) {
     return { ran: true, result: await work(lost.signal) };
   } finally {
     clearInterval(keepAlive);
-    await redis.eval(RELEASE, { keys: [key], arguments: [me] }).catch(() => {}); // it ends by itself anyway
+    // If this fails, the lock ends by itself.
+    await redis.eval(RELEASE, { keys: [key], arguments: [me] }).catch(() => {});
   }
 }
 ```

@@ -42,9 +42,9 @@ export async function cached(redis, key, load, { fresh = 60, keep = 600 } = {}) 
 
   // One load for each key on this server, however many requests are waiting.
   if (!loading.has(key)) {
-    const work = refresh(redis, key, load, { fresh, keep, wait: !saved }).finally(() => loading.delete(key));
-    loading.set(key, work);
-    if (saved) work.catch((err) => console.warn(`refresh of ${key} failed:`, err.message));
+    const work = refresh(redis, key, load, { fresh, keep, wait: !saved });
+    loading.set(key, work.finally(() => loading.delete(key)));
+    if (saved) loading.get(key).catch((err) => console.warn(`refresh of ${key}:`, err.message));
   }
   return saved ? saved.value : loading.get(key); // old but usable: don't wait
 }
@@ -54,7 +54,10 @@ const read = async (redis, key) => JSON.parse((await redis.get(key)) ?? 'null');
 async function refresh(redis, key, load, { fresh, keep, wait }) {
   // One load over all servers.
   const lock = `${key}:loading`;
-  const first = await redis.set(lock, '1', { condition: 'NX', expiration: { type: 'EX', value: 10 } });
+  const first = await redis.set(lock, '1', {
+    condition: 'NX',
+    expiration: { type: 'EX', value: 10 },
+  });
   if (!first) {
     if (!wait) return undefined; // the others already have an old value to show
     for (let i = 0; i < 60; i++) {

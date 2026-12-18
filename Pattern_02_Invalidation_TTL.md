@@ -82,7 +82,8 @@ Why a random version and not a counter? If Redis throws the version key out, a c
 ```js
 // ttl.js
 /** 300 becomes something from 270 to 330. */
-export const ttl = (seconds, spread = 0.1) => Math.round(seconds * (1 - spread + Math.random() * 2 * spread));
+export const ttl = (seconds, spread = 0.1) =>
+  Math.round(seconds * (1 - spread + Math.random() * 2 * spread));
 ```
 
 **Choose the TTL by asking "what does an old value cost?"**

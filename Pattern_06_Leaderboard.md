@@ -120,7 +120,8 @@ const SEASON_START = Date.UTC(2026, 11, 1) / 1000; // 1 December 2026
 const SPAN = 10_000_000; // seconds, about 115 days
 
 /** More points always win. With equal points, the earlier one wins. */
-export const pack = (points, at = Date.now() / 1000) => points * SPAN + (SPAN - 1 - Math.floor(at - SEASON_START));
+export const pack = (points, at = Date.now() / 1000) =>
+  points * SPAN + (SPAN - 1 - Math.floor(at - SEASON_START));
 export const pointsOf = (score) => Math.floor(score / SPAN);
 ```
 

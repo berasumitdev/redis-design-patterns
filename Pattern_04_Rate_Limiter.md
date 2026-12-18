@@ -137,7 +137,8 @@ local rate, size = tonumber(ARGV[1]), tonumber(ARGV[2])
 local time = redis.call('TIME')
 local now = time[1] + time[2] / 1000000
 local saved = redis.call('HMGET', KEYS[1], 'tokens', 'at')
-local tokens = math.min(size, (tonumber(saved[1]) or size) + (now - (tonumber(saved[2]) or now)) * rate)
+local passed = now - (tonumber(saved[2]) or now)
+local tokens = math.min(size, (tonumber(saved[1]) or size) + passed * rate)
 local wait = 0
 if tokens >= 1 then tokens = tokens - 1 else wait = (1 - tokens) / rate end
 redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'at', string.format('%.6f', now))
@@ -145,9 +146,11 @@ redis.call('EXPIRE', KEYS[1], math.ceil(size / rate) + 1)
 return tostring(wait)`;
 
 export async function tokenBucket(redis, who, { perSecond = 5, burst = 20 } = {}) {
-  const wait = Number(
-    await redis.eval(TAKE, { keys: [`rl:bucket:${who}`], arguments: [String(perSecond), String(burst)] })
-  );
+  const answer = await redis.eval(TAKE, {
+    keys: [`rl:bucket:${who}`],
+    arguments: [String(perSecond), String(burst)],
+  });
+  const wait = Number(answer);
   return { ok: wait === 0, retryAfter: wait };
 }
 ```

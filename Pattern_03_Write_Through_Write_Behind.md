@@ -56,7 +56,7 @@ A post with 5,000 views in 10 seconds costs **one** database write instead of 5,
 
 ```js
 // writeThrough.js
-import { saveCopy } from './saveCopy.js'; // from Pattern 02: an older row never replaces a newer one
+import { saveCopy } from './saveCopy.js'; // Pattern 02: older rows never replace newer ones
 
 /** `db.setPrice` returns the changed row, with its new version number. */
 export async function setPrice(redis, db, id, price) {

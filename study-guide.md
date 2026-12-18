@@ -1005,17 +1005,21 @@ ________________________________________________________________________________
 /** Runs `work` once for each key. A repeated request gets the saved answer. */
 export async function once(redis, key, work) {
   const name = `idem:${key}`;
-  const first = await redis.set(name, 'working', { condition: 'NX', expiration: { type: 'EX', value: 60 } });
+  const first = await redis.set(name, 'working', {
+    condition: 'NX',
+    expiration: { type: 'EX', value: 60 },
+  });
 
   if (!first) {
     const saved = await redis.get(name);
-    if (!saved || saved === 'working') throw new Error('Still working on it. Ask again soon.'); // HTTP 409
+    if (!saved || saved === 'working') throw new Error('Still working on it.'); // HTTP 409
     return JSON.parse(saved);
   }
 
   try {
     const answer = await work();
-    await redis.set(name, JSON.stringify(answer), { expiration: { type: 'EX', value: 24 * 60 * 60 } });
+    const oneDay = { type: 'EX', value: 24 * 60 * 60 };
+    await redis.set(name, JSON.stringify(answer), { expiration: oneDay });
     return answer;
   } catch (err) {
     await redis.del(name); // nothing was done, so a retry may try again
@@ -1054,8 +1058,13 @@ export const addJob = (redis, type, data) =>
     TRIM: { strategy: 'MAXLEN', strategyModifier: '~', threshold: 100_000 },
   });
 
-/** `handle(type, data)` does the work. `redis` must be a connection of its own, because reading waits. */
-export async function createWorker(redis, name, handle, { waitMs = 5_000, deadAfterMs = 60_000, maxTries = 5 } = {}) {
+/**
+ * `handle(type, data)` does the work.
+ * `redis` must be a connection of its own, because reading waits.
+ */
+export async function createWorker(redis, name, handle, options = {}) {
+  const { waitMs = 5_000, deadAfterMs = 60_000, maxTries = 5 } = options;
+
   await redis.xGroupCreate(STREAM, GROUP, '0', { MKSTREAM: true }).catch((err) => {
     if (!err.message.startsWith('BUSYGROUP')) throw err; // BUSYGROUP: it exists already
   });
@@ -1069,7 +1078,11 @@ export async function createWorker(redis, name, handle, { waitMs = 5_000, deadAf
       // Not confirmed, so it comes back after `deadAfterMs`. After too many tries, put it aside.
       const [entry] = await redis.xPendingRange(STREAM, GROUP, id, id, 1);
       if (entry?.deliveriesCounter >= maxTries) {
-        await redis.multi().xAdd('jobs:dead', '*', { ...message, error: err.message }).xAck(STREAM, GROUP, id).exec();
+        await redis
+          .multi()
+          .xAdd('jobs:dead', '*', { ...message, error: err.message })
+          .xAck(STREAM, GROUP, id)
+          .exec();
       }
     }
   }
@@ -1082,7 +1095,8 @@ export async function createWorker(redis, name, handle, { waitMs = 5_000, deadAf
     for (const job of left.messages) if (job) await run(job);
 
     // 2. New jobs, waiting a little if there are none
-    const fresh = await redis.xReadGroup(GROUP, name, { key: STREAM, id: '>' }, { COUNT: 10, BLOCK: waitMs });
+    const unread = { key: STREAM, id: '>' };
+    const fresh = await redis.xReadGroup(GROUP, name, unread, { COUNT: 10, BLOCK: waitMs });
     for (const job of fresh?.[0]?.messages ?? []) await run(job);
   };
 }
@@ -1199,7 +1213,10 @@ export const driverMoved = (redis, id, { longitude, latitude }) =>
 
 /** The closest drivers, nearest first, with their distance in km. */
 export const driversNear = (redis, place, km = 3, count = 10) =>
-  redis.geoSearchWith(DRIVERS, place, { radius: km, unit: 'km' }, ['WITHDIST'], { SORT: 'ASC', COUNT: count });
+  redis.geoSearchWith(DRIVERS, place, { radius: km, unit: 'km' }, ['WITHDIST'], {
+    SORT: 'ASC',
+    COUNT: count,
+  });
 
 /** Every minute: forget drivers that went quiet. */
 export async function dropQuiet(redis, quietMs = 60_000) {
@@ -1230,7 +1247,7 @@ flowchart LR
 
 ```js
 // rooms.js
-/** Every app server runs this. A message said on one server reaches the browsers on all of them. */
+/** Every app server runs this. A message from one server reaches the browsers on all. */
 export async function createRooms(redis) {
   const rooms = new Map(); // channel -> browsers connected to THIS server
   const subscriber = redis.duplicate(); // listening needs its own connection
@@ -1287,7 +1304,8 @@ export const redis = createClient({
   },
 });
 
-redis.on('error', (err) => console.error('redis', err.message)); // without this, an error stops the app
+// Without this line, an error stops the app.
+redis.on('error', (err) => console.error('redis', err.message));
 await redis.connect();
 process.once('SIGTERM', () => redis.close());
 ```
@@ -1342,9 +1360,12 @@ public class ProductService {
 **Everything else** goes through `StringRedisTemplate`:
 
 ```java
-Boolean first = redis.opsForValue().setIfAbsent("lock:report", owner, Duration.ofSeconds(30)); // SET NX EX
-Long count = redis.opsForValue().increment("visits");                                          // INCR
-redis.opsForZSet().incrementScore("board", "asha", 25);                                        // ZINCRBY
+// SET lock:report <owner> NX EX 30
+Boolean first = redis.opsForValue().setIfAbsent("lock:report", owner, Duration.ofSeconds(30));
+// INCR visits
+Long count = redis.opsForValue().increment("visits");
+// ZINCRBY board 25 asha
+redis.opsForZSet().incrementScore("board", "asha", 25);
 ```
 
 This section follows the Spring Boot docs. I haven't run it here.
